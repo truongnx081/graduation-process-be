@@ -16,6 +16,7 @@ import java.util.Map;
 public class NotificationCenterService {
     private final JdbcTemplate jdbc;
     private final WorkflowMailService mail;
+    private final EmailWordService word;
 
     public record TemplateInput(String subject, String body, String priority) {}
     public record PreviewInput(String subject, String body) {}
@@ -43,8 +44,8 @@ public class NotificationCenterService {
     }
 
     public List<Map<String, Object>> templates() {
-        return jdbc.queryForList("SELECT t.code,t.name,t.description,t.priority,t.subject,t.body,t.updated_at," +
-                "u.full_name AS updated_by_name,(t.subject<>t.default_subject OR t.body<>t.default_body) AS customized " +
+        return jdbc.queryForList("SELECT t.code,t.name,t.description,t.priority,t.subject,t.body,t.updated_at,t.word_file_name," +
+                "u.full_name AS updated_by_name,(t.subject<>t.default_subject OR t.body<>t.default_body OR t.word_content IS NOT NULL) AS customized " +
                 "FROM notification_templates t LEFT JOIN users u ON u.id=t.updated_by ORDER BY t.code");
     }
 
@@ -61,14 +62,23 @@ public class NotificationCenterService {
         if (!NotificationService.PRIORITIES.contains(priority)) throw new IllegalArgumentException("Mức ưu tiên không hợp lệ");
         NotificationService.validate(input.subject(), "Tiêu đề");
         NotificationService.validate(input.body(), "Nội dung");
-        int updated = jdbc.update("UPDATE notification_templates SET subject=?,body=?,priority=?,updated_by=?,updated_at=now() WHERE code=?",
-                input.subject().trim(), input.body().trim(), priority, userId, code);
+        if (input.subject().contains("bangQuyTrinh")) throw new IllegalArgumentException("Bảng quy trình chỉ dùng trong nội dung email");
+        if (OverviewEmailService.CODE.equals(code)) {
+            OverviewEmailService.sampleBody(input.body());
+            OverviewEmailService.insertTable(input.body(), "<table><tr><td>Kiểm tra</td></tr></table>");
+            var matcher = java.util.regex.Pattern.compile("\\{\\{\\s*(\\w+)\\s*}}").matcher(input.subject() + input.body());
+            while (matcher.find()) if (!java.util.Set.of("tenNguoiNhan", "maSinhVien", "tenDot", "link", "bangQuyTrinh").contains(matcher.group(1)))
+                throw new IllegalArgumentException("Mẫu tổng quan không có dữ liệu cho biến {{" + matcher.group(1) + "}}");
+        } else if (input.body().contains("bangQuyTrinh")) throw new IllegalArgumentException("Key bảng quy trình chỉ dùng cho mẫu Email tổng quan quy trình");
+        int updated = jdbc.update("UPDATE notification_templates SET word_content=CASE WHEN body=? THEN word_content ELSE NULL END," +
+                "word_file_name=CASE WHEN body=? THEN word_file_name ELSE NULL END,subject=?,body=?,priority=?,updated_by=?,updated_at=now() WHERE code=?",
+                input.body().trim(), input.body().trim(), input.subject().trim(), input.body().trim(), priority, userId, code);
         if (updated == 0) throw new IllegalArgumentException("Không tìm thấy mẫu thông báo");
     }
 
     @Transactional
     public void resetTemplate(String code, String userId) {
-        int updated = jdbc.update("UPDATE notification_templates SET subject=default_subject,body=default_body," +
+        int updated = jdbc.update("UPDATE notification_templates SET word_content=NULL,word_file_name=NULL,subject=default_subject,body=default_body," +
                 "updated_by=?,updated_at=now() WHERE code=?", userId, code);
         if (updated == 0) throw new IllegalArgumentException("Không tìm thấy mẫu thông báo");
     }
@@ -79,8 +89,32 @@ public class NotificationCenterService {
         NotificationService.validate(input.body(), "Nội dung");
         var vars = NotificationService.sampleVars();
         String subject = NotificationService.render(input.subject(), vars);
-        String body = NotificationService.render(input.body(), vars);
+        String body = NotificationService.renderBody(OverviewEmailService.sampleBody(input.body()), vars);
         return Map.of("subject", subject, "body", body, "html", mail.render(subject, body, "/tasks"));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void saveWord(String code, String subject, String priority, org.springframework.web.multipart.MultipartFile file, String userId) throws java.io.IOException {
+        var imported = word.read(file);
+        saveTemplate(code, new TemplateInput(subject, imported.body(), priority), userId);
+        jdbc.update("UPDATE notification_templates SET word_content=?,word_file_name=? WHERE code=?", file.getBytes(), imported.fileName(), code);
+    }
+
+    public byte[] downloadWord(String code) throws java.io.IOException {
+        var rows = jdbc.queryForList("SELECT body,word_content FROM notification_templates WHERE code=?", code);
+        if (rows.isEmpty()) throw new IllegalArgumentException("Không tìm thấy mẫu thông báo");
+        var row = rows.getFirst();
+        return row.get("word_content") instanceof byte[] bytes ? bytes : word.export((String) row.get("body"));
+    }
+
+    public List<Map<String, Object>> campaignTemplates() {
+        var allowed = java.util.Set.of("tenNguoiNhan", "maSinhVien", "tenDot", "tenMoc", "batDau", "hanChot", "link");
+        var pattern = java.util.regex.Pattern.compile("\\{\\{\\s*(\\w+)\\s*}}");
+        return templates().stream().filter(row -> {
+            var matcher = pattern.matcher(row.get("subject") + " " + row.get("body"));
+            while (matcher.find()) if (!allowed.contains(matcher.group(1))) return false;
+            return true;
+        }).toList();
     }
 
     /** Sends the template, filled with sample values, to the admin's own mailbox. */
@@ -90,7 +124,7 @@ public class NotificationCenterService {
         if (template.isEmpty()) throw new IllegalArgumentException("Không tìm thấy mẫu thông báo");
         var vars = NotificationService.sampleVars();
         mail.sendNow(email, "[Gửi thử] " + NotificationService.render((String) template.getFirst().get("subject"), vars),
-                NotificationService.render((String) template.getFirst().get("body"), vars), "/tasks");
+                NotificationService.renderBody(OverviewEmailService.sampleBody((String) template.getFirst().get("body")), vars), "/tasks");
     }
 
     public List<Map<String, Object>> deliveries(String status, String q, String roundId) {

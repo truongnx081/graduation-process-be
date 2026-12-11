@@ -62,6 +62,7 @@ public class WorkflowMailService {
     /** Escaped HTML so admin-edited text can never inject markup into the mail. */
     public String render(String title, String text, String link) {
         try {
+            if (isOverviewPlan(text)) return renderOverview(text);
             String html = new ClassPathResource("mail/workflow-notification.html").getContentAsString(StandardCharsets.UTF_8);
             String button = "";
             if (link != null && !link.isBlank()) {
@@ -73,6 +74,33 @@ public class WorkflowMailService {
         } catch (IOException ex) {
             throw new IllegalStateException("Không đọc được mẫu email thông báo", ex);
         }
+    }
+
+    /** Recognise the plan's document heading even after the rich-text editor normalises its HTML. */
+    static boolean isOverviewPlan(String text) {
+        if (text == null) return false;
+        var doc = org.jsoup.Jsoup.parseBodyFragment(text);
+        return !doc.select("table").isEmpty() && doc.select("h1,h2,h3").stream()
+                .anyMatch(h -> h.text().equalsIgnoreCase("KẾ HOẠCH THỰC HIỆN ĐỒ ÁN TỐT NGHIỆP"));
+    }
+
+    static String renderOverview(String text) {
+        var doc = org.jsoup.Jsoup.parseBodyFragment(renderMessage(text));
+        doc.select("h1,h2,h3").attr("style", "text-align:center;font-size:18px;line-height:1.4;margin:18px 0 8px;font-weight:bold;color:#000");
+        doc.select("table").attr("style", "border-collapse:collapse;width:100%;margin:16px 0;table-layout:fixed;font-size:16px");
+        doc.select("th,td").attr("style", "border:1px solid #333;padding:10px 8px;vertical-align:middle;overflow-wrap:anywhere");
+        doc.select("th").attr("style", "border:1px solid #333;padding:8px;text-align:center;font-weight:bold;color:#000");
+        for (var row : doc.select("tr")) {
+            var cells = row.children();
+            if (cells.size() != 4) continue;
+            String[] widths = {"6%", "46%", "20%", "28%"};
+            for (int i=0;i<4;i++) cells.get(i).attr("style",cells.get(i).attr("style")+";width:"+widths[i]+(i==0||i==2?";text-align:center":""));
+        }
+        doc.select("a").attr("style", "color:#0000ee;text-decoration:underline");
+        doc.outputSettings().prettyPrint(false);
+        return "<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>" +
+                "<body style=\"margin:0;padding:12px 8px;background:#fff;color:#000;font-family:'Times New Roman',Times,serif;font-size:16px;line-height:1.55\">" +
+                doc.body().html() + "</body></html>";
     }
 
     public String absolute(String link) {
@@ -159,6 +187,7 @@ public class WorkflowMailService {
         if (isRichText(text)) {
             var allowed = new org.jsoup.safety.Safelist()
                     .addTags("p", "br", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "b", "em", "i", "s", "ul", "ol", "li", "blockquote", "pre", "code", "hr", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "a")
+                    .addAttributes("td", "colspan", "rowspan").addAttributes("th", "colspan", "rowspan")
                     .addAttributes("a", "href").addProtocols("a", "href", "https", "http", "mailto");
             var document = org.jsoup.Jsoup.parseBodyFragment(org.jsoup.Jsoup.clean(text, allowed));
             document.select("table").attr("style", "border-collapse:collapse;width:100%;margin:16px 0;white-space:normal");

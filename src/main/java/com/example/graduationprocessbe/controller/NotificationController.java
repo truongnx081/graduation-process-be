@@ -21,6 +21,33 @@ import static com.example.graduationprocessbe.util.ApiResponses.ok;
 public class NotificationController {
     private final NotificationCenterService center;
     private final CurrentUserService currentUser;
+    private final com.example.graduationprocessbe.service.EmailWordService word;
+    private final com.example.graduationprocessbe.service.OverviewEmailService overview;
+
+    @GetMapping("/campaign-templates/overview/{roundId}") @PreAuthorize("hasAuthority('SCHEDULE_CREATE')")
+    public ResponseEntity<ApiResponseWrapper<Map<String,Object>>> overview(@PathVariable String roundId) { return ok(overview.prepare(roundId)); }
+
+    @GetMapping("/campaign-templates") @PreAuthorize("hasAuthority('SCHEDULE_CREATE')")
+    public ResponseEntity<ApiResponseWrapper<List<Map<String,Object>>>> campaignTemplates() { return ok(center.campaignTemplates()); }
+
+    @PostMapping("/admin/templates/import-word") @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
+    public ResponseEntity<ApiResponseWrapper<com.example.graduationprocessbe.service.EmailWordService.Imported>> importWord(
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file) throws java.io.IOException {
+        return ok(word.read(file));
+    }
+
+    @PutMapping("/admin/templates/{code}/word") @PreAuthorize("hasRole('ADMIN') and hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
+    public ResponseEntity<ApiResponseWrapper<Void>> saveWord(@PathVariable String code, @RequestParam String subject,
+            @RequestParam String priority, @RequestParam("file") org.springframework.web.multipart.MultipartFile file) throws java.io.IOException {
+        center.saveWord(code, subject, priority, file, me().getId()); return ok(null);
+    }
+
+    @GetMapping("/admin/templates/{code}/word") @PreAuthorize("hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
+    public ResponseEntity<byte[]> downloadWord(@PathVariable String code) throws java.io.IOException {
+        return ResponseEntity.ok().contentType(org.springframework.http.MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, org.springframework.http.ContentDisposition.attachment()
+                        .filename("email-template.docx").build().toString()).body(center.downloadWord(code));
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponseWrapper<Map<String,Object>>> inbox(@RequestParam(defaultValue="false") boolean unreadOnly,
@@ -35,23 +62,23 @@ public class NotificationController {
     @PutMapping("/read-all")
     public ResponseEntity<ApiResponseWrapper<Void>> readAll() { center.markAllRead(me().getId()); return ok(null); }
 
-    @GetMapping("/admin/templates") @PreAuthorize("hasAuthority('VIEW_CAU_HINH_THONG_BAO')")
+    @GetMapping("/admin/templates") @PreAuthorize("hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
     public ResponseEntity<ApiResponseWrapper<List<Map<String,Object>>>> templates() { return ok(center.templates()); }
-    @GetMapping("/admin/variables") @PreAuthorize("hasAuthority('VIEW_CAU_HINH_THONG_BAO')")
+    @GetMapping("/admin/variables") @PreAuthorize("hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
     public ResponseEntity<ApiResponseWrapper<List<String>>> variables() { return ok(center.variables()); }
-    @PutMapping("/admin/templates/{code}") @PreAuthorize("hasAuthority('VIEW_CAU_HINH_THONG_BAO')")
+    @PutMapping("/admin/templates/{code}") @PreAuthorize("hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
     public ResponseEntity<ApiResponseWrapper<Void>> saveTemplate(@PathVariable String code,@RequestBody NotificationCenterService.TemplateInput input) {
         center.saveTemplate(code,input,me().getId()); return ok(null);
     }
-    @PostMapping("/admin/templates/{code}/reset") @PreAuthorize("hasAuthority('VIEW_CAU_HINH_THONG_BAO')")
+    @PostMapping("/admin/templates/{code}/reset") @PreAuthorize("hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
     public ResponseEntity<ApiResponseWrapper<Void>> resetTemplate(@PathVariable String code) {
         center.resetTemplate(code,me().getId()); return ok(null);
     }
-    @PostMapping("/admin/templates/{code}/test") @PreAuthorize("hasAuthority('VIEW_CAU_HINH_THONG_BAO')")
+    @PostMapping("/admin/templates/{code}/test") @PreAuthorize("hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
     public ResponseEntity<ApiResponseWrapper<Void>> testTemplate(@PathVariable String code) {
         center.sendTest(code,me().getEmail()); return ok(null);
     }
-    @PostMapping("/admin/preview") @PreAuthorize("hasAuthority('VIEW_CAU_HINH_THONG_BAO')")
+    @PostMapping("/admin/preview") @PreAuthorize("hasAnyAuthority('VIEW_CAU_HINH_THONG_BAO','VIEW_MAU_THONG_BAO')")
     public ResponseEntity<ApiResponseWrapper<Map<String,String>>> preview(@RequestBody NotificationCenterService.PreviewInput input) {
         return ok(center.preview(input));
     }

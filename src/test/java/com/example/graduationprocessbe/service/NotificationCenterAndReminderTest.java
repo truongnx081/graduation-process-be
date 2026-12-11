@@ -26,6 +26,7 @@ import static org.mockito.Mockito.*;
 class NotificationCenterAndReminderTest {
     @Mock JdbcTemplate jdbc;
     @Mock WorkflowMailService mail;
+    @Mock EmailWordService word;
     @Mock NotificationService notifications;
 
     @Nested
@@ -35,7 +36,7 @@ class NotificationCenterAndReminderTest {
 
         @BeforeEach
         void setUp() {
-            service = new NotificationCenterService(jdbc, mail);
+            service = new NotificationCenterService(jdbc, mail, word);
         }
 
         @Test

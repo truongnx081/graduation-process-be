@@ -27,6 +27,15 @@ public class DashboardController {
         return ok(dashboard.dashboard(me(), isFaculty(auth), roundId));
     }
 
+    /** The round the dashboard opens on for this caller; the header progress strip uses the same one. */
+    @GetMapping("/current-round")
+    public ResponseEntity<ApiResponseWrapper<Map<String, Object>>> currentRound(Authentication auth) {
+        String id = dashboard.currentRoundId(me(), isFaculty(auth));
+        var result = new java.util.HashMap<String, Object>();
+        result.put("roundId", id);
+        return ok(result);
+    }
+
     @PostMapping("/reminders/preview")
     public ResponseEntity<ApiResponseWrapper<Map<String, Object>>> preview(@RequestBody DashboardService.ReminderInput in, Authentication auth) {
         return ok(dashboard.previewReminder(me(), isFaculty(auth), in));
