@@ -86,6 +86,15 @@ public class RoundMailManagementService {
             throw new IllegalArgumentException("Cần tiêu đề (tối đa 255 ký tự) và nội dung");
         NotificationService.validate(input.subject(),"Tiêu đề");
         NotificationService.validate(input.message(),"Nội dung");
+        var placeholders = java.util.regex.Pattern.compile("\\{\\{\\s*(\\w+)\\s*}}")
+                .matcher(input.subject() + " " + input.message());
+        var available = Set.of("tenNguoiNhan", "maSinhVien", "tenDot", "tenMoc", "batDau", "hanChot", "link");
+        while (placeholders.find()) {
+            String variable = placeholders.group(1);
+            if (!available.contains(variable)) throw new IllegalArgumentException("Thông báo theo đợt không có dữ liệu cho biến {{" + variable + "}}");
+            if (Set.of("tenMoc", "batDau", "hanChot").contains(variable) && (input.stepKey() == null || input.stepKey().isBlank()))
+                throw new IllegalArgumentException("Chọn mốc liên quan để dùng biến {{" + variable + "}}");
+        }
     }
 
     private HashMap<String,String> variables(String roundId,String stepKey) {

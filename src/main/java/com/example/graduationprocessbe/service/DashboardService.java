@@ -54,6 +54,12 @@ public class DashboardService {
         return result;
     }
 
+    /** The round shown by default to this caller, without loading any dashboard data. */
+    public String currentRoundId(User me, boolean faculty) {
+        String role = faculty ? "FACULTY" : "LECTURER".equals(me.getUserType()) ? "LECTURER" : "STUDENT";
+        return resolveRound(me, role, null);
+    }
+
     private String resolveRound(User me, String role, String requested) {
         if (requested != null && !requested.isBlank()) {
             Integer n = jdbc.queryForObject("SELECT count(*) FROM thesis_rounds WHERE id=?", Integer.class, requested);

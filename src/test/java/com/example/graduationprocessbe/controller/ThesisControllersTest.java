@@ -49,6 +49,8 @@ class ThesisControllersTest {
     @Mock ThesisMessageService messages;
     @Mock DashboardService dashboard;
     @Mock NotificationCenterService center;
+    @Mock EmailWordService emailWord;
+    @Mock OverviewEmailService overviewEmail;
     @Mock SemesterAnalyticsService analytics;
     @Mock PdfTemplateService pdfService;
 
@@ -301,7 +303,7 @@ class ThesisControllersTest {
         @Test
         @DisplayName("Thông báo: inbox, đánh dấu đã đọc, quản trị mẫu")
         void notifications() {
-            NotificationController c = new NotificationController(center, currentUserService);
+            NotificationController c = new NotificationController(center, currentUserService, emailWord, overviewEmail);
             loginAs(user("u", "STUDENT"));
             c.inbox(true, 0, 20);
             verify(center).inbox("u", true, 0, 20);

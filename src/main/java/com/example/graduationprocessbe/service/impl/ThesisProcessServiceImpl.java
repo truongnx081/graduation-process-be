@@ -357,6 +357,12 @@ public class ThesisProcessServiceImpl implements ThesisProcessService {
         if (variables!=null) for (String key:List.of("content","attachmentUrl","title","titleEn","explanation","signature","approved","comment","defenseAt","room","councilName","notes","formData")) {
             if (variables.containsKey(key)) vars.put(key,variables.get(key));
         }
+        if ("plagiarismCheck".equals(task.getTaskDefinitionKey())) {
+            var results = jdbc.queryForList("SELECT percentage FROM thesis_similarity_results WHERE thesis_id=? AND task_id=?", thesis.getId(), taskId);
+            if (results.isEmpty()) throw new IllegalArgumentException("Cần tải file kết quả và nhập tỷ lệ trùng lặp trước khi chuyển bước");
+            vars.put("approved", true);
+            vars.put("comment", "Đã ghi nhận tỷ lệ trùng lặp: " + results.getFirst().get("percentage") + "% từ hệ thống kiểm tra bên ngoài.");
+        }
         List<Map<String,Object>> step=jdbc.queryForList(    "SELECT ws.kind FROM workflow_steps ws JOIN workflow_templates wt ON wt.id=ws.template_id WHERE wt.process_definition_id=? AND ws.step_key=?",task.getProcessDefinitionId(),task.getTaskDefinitionKey());
         if (!step.isEmpty()) {
             String kind=(String)step.getFirst().get("kind");
@@ -580,7 +586,7 @@ public class ThesisProcessServiceImpl implements ThesisProcessService {
 
     private void enqueueCaseFeedback(Thesis thesis, Task task, boolean approved, String comment) {
         var vars=caseVars(thesis,task.getName());
-        vars.put("ketQua",approved ? "đã được duyệt" : "cần chỉnh sửa");
+        vars.put("ketQua", "plagiarismCheck".equals(task.getTaskDefinitionKey()) ? "đã ghi nhận kết quả trùng lặp" : approved ? "đã được duyệt" : "cần chỉnh sửa");
         vars.put("nhanXet",comment==null || comment.isBlank() ? "Không có" : comment);
         notifications.publish(NotificationService.Notice.of("CASE_RESULT","RESULT",thesis.getPhaseId(),task.getTaskDefinitionKey(),
                 "DONE_"+task.getId(),caseParticipants(thesis),vars,"/student/progress"));

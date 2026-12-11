@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 @Service
 public class NotificationService {
     public static final Set<String> VARIABLES = Set.of("tenNguoiNhan", "maSinhVien", "tenDot", "tenMoc", "batDau",
-            "hanChot", "link", "tenHoSo", "ketQua", "nhanXet", "phong", "hoiDong");
+            "hanChot", "link", "tenHoSo", "ketQua", "nhanXet", "phong", "hoiDong", "bangQuyTrinh");
     public static final Set<String> PRIORITIES = Set.of("HIGH", "NORMAL", "LOW");
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*(\\w+)\\s*}}");
 

@@ -3224,3 +3224,119 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(ws.config->'fields') x WHERE x->>'tag'='title');
     INSERT INTO app_seed_versions(version) VALUES('revise-step-fields-v1');
 END $revise_step_fields_v1$;
+
+-- Word-backed email templates. Run after the baseline/snapshot on both fresh and existing databases.
+DO $email_word_templates_v1$
+BEGIN
+  PERFORM pg_advisory_xact_lock(20261030, 1);
+  IF EXISTS (SELECT 1 FROM app_seed_versions WHERE version='email-word-templates-v1') THEN RETURN; END IF;
+  ALTER TABLE notification_templates ADD COLUMN IF NOT EXISTS word_content bytea;
+  ALTER TABLE notification_templates ADD COLUMN IF NOT EXISTS word_file_name varchar(255);
+  INSERT INTO notification_templates(code,name,description,priority,subject,body,default_subject,default_body)
+  SELECT 'CAMPAIGN_GENERAL','Thông báo chung theo đợt','Mẫu dùng khi admin soạn thông báo theo đợt; không tự gửi.','NORMAL',subject,body,subject,body
+  FROM (VALUES ('[ĐATN] Thông báo — {{tenDot}}','<p>Chào {{tenNguoiNhan}},</p><p>Thông báo về đợt <strong>{{tenDot}}</strong>.</p><p>Vui lòng truy cập hệ thống để xem thông tin: {{link}}</p><p>Trân trọng,<br>Ban quản lý đồ án tốt nghiệp</p>')) v(subject,body)
+  ON CONFLICT(code) DO NOTHING;
+  INSERT INTO permissions(id,code,name,module,menu_code,action,enabled,created_date,last_modified_date)
+  VALUES(gen_random_uuid()::text,'VIEW_MAU_THONG_BAO','Truy cập / Xem: Mẫu email','MENU','mau-thong-bao','VIEW',true,now(),now())
+  ON CONFLICT(code) DO UPDATE SET enabled=true,name=EXCLUDED.name,menu_code=EXCLUDED.menu_code,last_modified_date=now();
+  INSERT INTO menus(id,code,label,icon,path,parent_id,permission_code,sort_order,active,created_date,last_modified_date)
+  VALUES(gen_random_uuid()::text,'mau-thong-bao','Mẫu email','MailOutlined','/templates/notifications',
+    (SELECT id FROM menus WHERE code='cau-hinh-he-thong'),'VIEW_MAU_THONG_BAO',162,true,now(),now())
+  ON CONFLICT(code) DO UPDATE SET label=EXCLUDED.label,path=EXCLUDED.path,parent_id=EXCLUDED.parent_id,
+    permission_code=EXCLUDED.permission_code,sort_order=EXCLUDED.sort_order,active=true,last_modified_date=now();
+  DELETE FROM menu_actor_visibility WHERE menu_code='mau-thong-bao' AND user_type<>'ADMIN';
+  INSERT INTO menu_actor_visibility(menu_code,user_type) VALUES('mau-thong-bao','ADMIN') ON CONFLICT DO NOTHING;
+  UPDATE menus SET sort_order=163 WHERE code='cau-hinh-thong-bao';
+  INSERT INTO role_allowed_permissions(id,role_id,permission_id,created_date,last_modified_date)
+  SELECT gen_random_uuid()::text,r.id,p.id,now(),now() FROM roles r CROSS JOIN permissions p
+  WHERE r.role_code='ADMIN' AND p.code='VIEW_MAU_THONG_BAO' ON CONFLICT(role_id,permission_id) DO NOTHING;
+  INSERT INTO role_permissions(id,role_id,permission_id,created_date,last_modified_date)
+  SELECT gen_random_uuid()::text,r.id,p.id,now(),now() FROM roles r CROSS JOIN permissions p
+  WHERE r.role_code='ADMIN' AND p.code='VIEW_MAU_THONG_BAO' ON CONFLICT(role_id,permission_id) DO NOTHING;
+  UPDATE roles SET permissions_version=permissions_version+1 WHERE role_code='ADMIN';
+  INSERT INTO app_seed_versions(version) VALUES('email-word-templates-v1');
+END $email_word_templates_v1$;
+
+-- External similarity reports: save the manually entered score and complete the workflow step atomically.
+DO $similarity_results_v1$
+BEGIN
+  PERFORM pg_advisory_xact_lock(20261030, 2);
+  IF EXISTS (SELECT 1 FROM app_seed_versions WHERE version='similarity-results-v1') THEN RETURN; END IF;
+  CREATE TABLE IF NOT EXISTS thesis_similarity_results (
+    id varchar(36) PRIMARY KEY,
+    thesis_id varchar(36) NOT NULL REFERENCES theses(id) ON DELETE CASCADE,
+    task_id varchar(64) NOT NULL UNIQUE,
+    percentage numeric(5,2) NOT NULL CHECK (percentage >= 0 AND percentage <= 100),
+    file_name varchar(255) NOT NULL,
+    content bytea NOT NULL,
+    recorded_by varchar(36) NOT NULL REFERENCES users(id),
+    recorded_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS ix_similarity_results_thesis ON thesis_similarity_results(thesis_id,recorded_at DESC);
+  INSERT INTO permissions(id,code,name,module,menu_code,action,enabled,created_date,last_modified_date)
+  VALUES(gen_random_uuid()::text,'VIEW_TRUNG_LAP','Truy cập / Xem: Kết quả trùng lặp','MENU','trung-lap','VIEW',true,now(),now())
+  ON CONFLICT(code) DO UPDATE SET enabled=true,name=EXCLUDED.name,last_modified_date=now();
+  UPDATE menus SET active=true,label='Kết quả trùng lặp',permission_code='VIEW_TRUNG_LAP',path='/progress/similarity',
+    parent_id=(SELECT id FROM menus WHERE code='ho-so-tien-do'),sort_order=93,last_modified_date=now() WHERE code='trung-lap';
+  DELETE FROM menu_actor_visibility WHERE menu_code='trung-lap' AND user_type NOT IN ('ADMIN','LECTURER');
+  INSERT INTO menu_actor_visibility(menu_code,user_type) VALUES('trung-lap','ADMIN'),('trung-lap','LECTURER') ON CONFLICT DO NOTHING;
+  INSERT INTO role_allowed_permissions(id,role_id,permission_id,created_date,last_modified_date)
+  SELECT gen_random_uuid()::text,r.id,p.id,now(),now() FROM roles r CROSS JOIN permissions p
+  WHERE r.role_code IN ('ADMIN','FACULTY_STAFF') AND p.code='VIEW_TRUNG_LAP' ON CONFLICT(role_id,permission_id) DO NOTHING;
+  INSERT INTO role_permissions(id,role_id,permission_id,created_date,last_modified_date)
+  SELECT gen_random_uuid()::text,r.id,p.id,now(),now() FROM roles r CROSS JOIN permissions p
+  WHERE r.role_code IN ('ADMIN','FACULTY_STAFF') AND p.code='VIEW_TRUNG_LAP' ON CONFLICT(role_id,permission_id) DO NOTHING;
+  UPDATE roles SET permissions_version=permissions_version+1 WHERE role_code IN ('ADMIN','FACULTY_STAFF');
+  INSERT INTO app_seed_versions(version) VALUES('similarity-results-v1');
+END $similarity_results_v1$;
+-- Professional email defaults v2
+DO $professional_email_v2$
+BEGIN
+ PERFORM pg_advisory_xact_lock(20261030, 3);
+ IF EXISTS(SELECT 1 FROM app_seed_versions WHERE version='professional-email-v2') THEN RETURN; END IF;
+ UPDATE notification_templates t SET
+ subject=CASE WHEN t.subject=t.default_subject THEN v.subject ELSE t.subject END,
+ body=CASE WHEN t.body=t.default_body AND t.word_content IS NULL THEN v.body ELSE t.body END,
+ default_subject=v.subject,default_body=v.body
+ FROM (VALUES
+('CAMPAIGN_GENERAL','[ĐATN] Hướng dẫn theo dõi đợt {{tenDot}}','<p>Kính gửi {{tenNguoiNhan}},</p><p>Ban quản lý Đồ án tốt nghiệp gửi bạn hướng dẫn theo dõi và thực hiện hồ sơ trong đợt {{tenDot}}.</p><p><strong>Thông tin đợt</strong></p><table><tbody><tr><td><strong>Đợt đồ án</strong></td><td>{{tenDot}}</td></tr></tbody></table><p><strong>Việc cần thực hiện</strong></p><p>Mở hệ thống để kiểm tra quy trình áp dụng cho nhóm, các mốc thời gian và yêu cầu tài liệu. Chủ động phối hợp với các thành viên và giảng viên hướng dẫn để hoàn thành phần việc được giao.</p><p>Thông tin chi tiết và trạng thái mới nhất được cập nhật trong hồ sơ đồ án của nhóm.</p>'),
+('STEP_UPCOMING','[ĐATN] Sắp mở {{tenMoc}} vào {{batDau}}','<p>Kính gửi {{tenNguoiNhan}},</p><p>Mốc {{tenMoc}} sắp bắt đầu. Bạn vui lòng kiểm tra yêu cầu và chuẩn bị tài liệu cần thiết trước thời gian mở.</p><p><strong>Kế hoạch thực hiện</strong></p><table><tbody><tr><td><strong>Thời gian mở</strong></td><td>{{batDau}}</td></tr><tr><td><strong>Hạn hoàn thành</strong></td><td>{{hanChot}}</td></tr><tr><td><strong>Mốc thực hiện</strong></td><td>{{tenMoc}}</td></tr><tr><td><strong>Đợt đồ án</strong></td><td>{{tenDot}}</td></tr></tbody></table><p><strong>Chuẩn bị trước khi thực hiện</strong></p><p>Xem hướng dẫn của bước trên hệ thống, rà soát hồ sơ và trao đổi với người phụ trách nếu có nội dung chưa rõ. Thao tác thực hiện theo thời gian mở và quyền được cấp.</p>'),
+('STEP_OPEN','[ĐATN] Đã mở {{tenMoc}} — hạn {{hanChot}}','<p>Kính gửi {{tenNguoiNhan}},</p><p>Mốc {{tenMoc}} đã mở. Bạn có thể truy cập hệ thống để thực hiện phần việc thuộc trách nhiệm của mình.</p><p><strong>Thời gian và phạm vi</strong></p><table><tbody><tr><td><strong>Hạn hoàn thành</strong></td><td>{{hanChot}}</td></tr><tr><td><strong>Thời gian mở</strong></td><td>{{batDau}}</td></tr><tr><td><strong>Mốc thực hiện</strong></td><td>{{tenMoc}}</td></tr><tr><td><strong>Đợt đồ án</strong></td><td>{{tenDot}}</td></tr></tbody></table><p><strong>Việc cần thực hiện</strong></p><p>Kiểm tra yêu cầu của bước, chuẩn bị đầy đủ thông tin và tài liệu trước khi gửi. Sau khi lưu hoặc nộp, kiểm tra trạng thái hồ sơ để xác nhận hệ thống đã ghi nhận.</p>'),
+('STEP_BEFORE','[ĐATN] Nhắc hạn {{hanChot}} — {{tenMoc}}','<p>Kính gửi {{tenNguoiNhan}},</p><p>Mốc {{tenMoc}} sắp đến hạn. Bạn vui lòng kiểm tra tiến độ và hoàn tất phần việc còn lại trước thời gian dưới đây.</p><p><strong>Hạn cần lưu ý</strong></p><table><tbody><tr><td><strong>Hạn hoàn thành</strong></td><td>{{hanChot}}</td></tr><tr><td><strong>Mốc thực hiện</strong></td><td>{{tenMoc}}</td></tr><tr><td><strong>Đợt đồ án</strong></td><td>{{tenDot}}</td></tr></tbody></table><p><strong>Việc cần thực hiện</strong></p><p>Mở hồ sơ, kiểm tra tài liệu và trạng thái xử lý của bước hiện tại. Nếu gặp vướng mắc, chủ động liên hệ người phụ trách trước hạn.</p><p><em>Nếu bạn đã hoàn thành phần việc này, vui lòng bỏ qua lời nhắc.</em></p>'),
+('STEP_OVERDUE','[ĐATN] Đã hết hạn {{tenMoc}} — {{tenDot}}','<p>Kính gửi {{tenNguoiNhan}},</p><p>Thời gian thực hiện mốc {{tenMoc}} đã kết thúc. Bạn vui lòng kiểm tra trạng thái hồ sơ để xác định phần việc còn cần xử lý.</p><p><strong>Thông tin mốc đã kết thúc</strong></p><table><tbody><tr><td><strong>Hạn đã kết thúc</strong></td><td>{{hanChot}}</td></tr><tr><td><strong>Mốc thực hiện</strong></td><td>{{tenMoc}}</td></tr><tr><td><strong>Đợt đồ án</strong></td><td>{{tenDot}}</td></tr></tbody></table><p><strong>Hướng xử lý</strong></p><p>Nếu chưa hoàn tất, liên hệ giảng viên hướng dẫn hoặc Khoa quản lý đồ án để được hướng dẫn. Việc nộp bổ sung hoặc gia hạn thực hiện theo quyết định của đơn vị phụ trách và quyền hiện có trên hệ thống.</p><p><em>Nếu bạn đã hoàn thành phần việc này, vui lòng bỏ qua lời nhắc.</em></p>'),
+('TASK_NEXT','[ĐATN] Cần xử lý {{tenMoc}} — {{tenHoSo}}','<p>Kính gửi {{tenNguoiNhan}},</p><p>Hồ sơ dưới đây có phần việc đang chờ bạn xử lý. Vui lòng mở hồ sơ để xem yêu cầu và tài liệu liên quan.</p><p><strong>Phần việc được chuyển đến</strong></p><table><tbody><tr><td><strong>Phần việc</strong></td><td>{{tenMoc}}</td></tr><tr><td><strong>Đề tài</strong></td><td>{{tenHoSo}}</td></tr><tr><td><strong>Đợt đồ án</strong></td><td>{{tenDot}}</td></tr></tbody></table><p><strong>Việc cần thực hiện</strong></p><p>Kiểm tra nội dung, nhận tác vụ nếu hệ thống yêu cầu và thực hiện thao tác phù hợp với vai trò của bạn. Sau khi lưu, kiểm tra trạng thái mới của hồ sơ.</p>'),
+('CASE_RESULT','[ĐATN] Đã cập nhật kết quả {{tenMoc}} — {{tenHoSo}}','<p>Kính gửi {{tenNguoiNhan}},</p><p>Kết quả xử lý hồ sơ đồ án đã được cập nhật. Bạn vui lòng xem nội dung ghi nhận và hướng xử lý tiếp theo trên hệ thống.</p><p><strong>Kết quả ghi nhận</strong></p><table><tbody><tr><td><strong>Kết quả</strong></td><td>{{ketQua}}</td></tr><tr><td><strong>Bước xử lý</strong></td><td>{{tenMoc}}</td></tr><tr><td><strong>Đề tài</strong></td><td>{{tenHoSo}}</td></tr><tr><td><strong>Đợt đồ án</strong></td><td>{{tenDot}}</td></tr></tbody></table><p><strong>Phản hồi của người xử lý</strong></p><p>{{nhanXet}}</p><p><strong>Bước tiếp theo</strong></p><p>Mở hồ sơ để xem tài liệu liên quan và trạng thái hiện tại. Nếu có yêu cầu chỉnh sửa, thực hiện theo phản hồi; nếu hồ sơ đã chuyển bước, theo dõi phần việc tiếp theo của nhóm.</p>'),
+('DEFENSE_SCHEDULE','[ĐATN] Lịch bảo vệ {{hanChot}} — {{tenHoSo}}','<p>Kính gửi {{tenNguoiNhan}},</p><p>Lịch bảo vệ đồ án của nhóm đã được công bố. Nhóm vui lòng kiểm tra thời gian, địa điểm và chuẩn bị nội dung trình bày.</p><p><strong>Thông tin buổi bảo vệ</strong></p><table><tbody><tr><td><strong>Thời gian bảo vệ</strong></td><td>{{hanChot}}</td></tr><tr><td><strong>Phòng bảo vệ</strong></td><td>{{phong}}</td></tr><tr><td><strong>Hội đồng</strong></td><td>{{hoiDong}}</td></tr><tr><td><strong>Đề tài</strong></td><td>{{tenHoSo}}</td></tr><tr><td><strong>Đợt đồ án</strong></td><td>{{tenDot}}</td></tr></tbody></table><p><strong>Chuẩn bị cho buổi bảo vệ</strong></p><p>Phối hợp với giảng viên hướng dẫn để rà soát báo cáo, tài liệu trình bày và các hồ sơ theo yêu cầu của Khoa. Theo dõi lịch trên hệ thống để nắm thông tin cập nhật.</p>')
+ ) v(code,subject,body) WHERE t.code=v.code;
+ INSERT INTO app_seed_versions(version) VALUES('professional-email-v2');
+END $professional_email_v2$;
+
+-- Editable overview email; the table marker is expanded into a snapshot of the selected round.
+INSERT INTO notification_templates(code,name,description,priority,subject,body,default_subject,default_body)
+SELECT 'CAMPAIGN_OVERVIEW','Email tổng quan quy trình','Dùng nút Email tổng quan quy trình tại Mốc nộp & thông báo. Upload Word với {{bangQuyTrinh}} trong một đoạn riêng.','NORMAL',subject,body,subject,body
+FROM (VALUES ('[ĐATN] Kế hoạch thực hiện đồ án — {{tenDot}}',
+'<p>Kính gửi {{tenNguoiNhan}},</p><p>Ban quản lý Đồ án tốt nghiệp thông báo kế hoạch thực hiện của đợt <strong>{{tenDot}}</strong>. Bạn vui lòng theo dõi các bước và mốc thời gian dưới đây để chủ động chuẩn bị hồ sơ.</p><p><strong>Quy trình và mốc thời gian</strong></p><p>{{bangQuyTrinh}}</p><p><strong>Việc cần thực hiện</strong></p><p>Kiểm tra yêu cầu tại từng bước trên hệ thống, phối hợp với các thành viên trong nhóm và giảng viên hướng dẫn để hoàn thành phần việc được giao đúng hạn.</p><p>Các mốc chưa thiết lập sẽ được cập nhật khi có kế hoạch cụ thể. Theo dõi thông báo và tiến độ hồ sơ trên hệ thống để nắm thông tin mới nhất.</p>')) v(subject,body)
+ON CONFLICT(code) DO NOTHING;
+
+-- Formal academic plan layout matching the reference email; preserve customised templates.
+DO $overview_academic_v1$
+BEGIN
+ PERFORM pg_advisory_xact_lock(20261101, 1);
+ IF EXISTS(SELECT 1 FROM app_seed_versions WHERE version='overview-academic-v1') THEN RETURN; END IF;
+ UPDATE notification_templates SET
+ body=CASE WHEN body=default_body AND word_content IS NULL THEN '<p>Chào các bạn sinh viên,</p><p>Ban quản lý Đồ án tốt nghiệp chuyển đến các bạn kế hoạch thực hiện đồ án của đợt <strong>{{tenDot}}</strong> như sau:</p><h2>KẾ HOẠCH THỰC HIỆN ĐỒ ÁN TỐT NGHIỆP</h2><h3>{{tenDot}}</h3><p>{{bangQuyTrinh}}</p><p>Lưu ý: Thời gian thực hiện có thể được điều chỉnh theo thông báo của đơn vị phụ trách. Sinh viên theo dõi kế hoạch cập nhật trên hệ thống.</p><p><strong>Lưu ý:</strong></p><ul><li>Sinh viên chủ động theo dõi thời hạn nộp hồ sơ và yêu cầu của từng bước.</li><li>Sinh viên chưa có đề tài hoặc chưa có giảng viên hướng dẫn cần chủ động liên hệ giảng viên hoặc Khoa quản lý đồ án.</li><li>Các trao đổi liên quan đến đồ án thực hiện qua kênh liên hệ do Khoa thông báo.</li></ul><p>Chúc các bạn hoàn thành tốt Đồ án tốt nghiệp.</p><p>Trân trọng./.<br><strong>Ban quản lý Đồ án tốt nghiệp</strong></p>' ELSE body END,
+ default_body='<p>Chào các bạn sinh viên,</p><p>Ban quản lý Đồ án tốt nghiệp chuyển đến các bạn kế hoạch thực hiện đồ án của đợt <strong>{{tenDot}}</strong> như sau:</p><h2>KẾ HOẠCH THỰC HIỆN ĐỒ ÁN TỐT NGHIỆP</h2><h3>{{tenDot}}</h3><p>{{bangQuyTrinh}}</p><p>Lưu ý: Thời gian thực hiện có thể được điều chỉnh theo thông báo của đơn vị phụ trách. Sinh viên theo dõi kế hoạch cập nhật trên hệ thống.</p><p><strong>Lưu ý:</strong></p><ul><li>Sinh viên chủ động theo dõi thời hạn nộp hồ sơ và yêu cầu của từng bước.</li><li>Sinh viên chưa có đề tài hoặc chưa có giảng viên hướng dẫn cần chủ động liên hệ giảng viên hoặc Khoa quản lý đồ án.</li><li>Các trao đổi liên quan đến đồ án thực hiện qua kênh liên hệ do Khoa thông báo.</li></ul><p>Chúc các bạn hoàn thành tốt Đồ án tốt nghiệp.</p><p>Trân trọng./.<br><strong>Ban quản lý Đồ án tốt nghiệp</strong></p>' WHERE code='CAMPAIGN_OVERVIEW';
+ INSERT INTO app_seed_versions(version) VALUES('overview-academic-v1');
+END $overview_academic_v1$;
+
+
+
+-- The overview always expands the selected round workflow and schedule. Keep custom content for review.
+DO $overview_dynamic_v2$
+BEGIN
+ PERFORM pg_advisory_xact_lock(20261101, 2);
+ IF EXISTS(SELECT 1 FROM app_seed_versions WHERE version='overview-dynamic-v2') THEN RETURN; END IF;
+ UPDATE notification_templates SET body=CASE WHEN body=default_body AND word_content IS NULL THEN '<p>Chào các bạn sinh viên,</p><p>Ban quản lý Đồ án tốt nghiệp chuyển đến các bạn kế hoạch thực hiện đồ án của đợt <strong>{{tenDot}}</strong> như sau:</p><h2>KẾ HOẠCH THỰC HIỆN ĐỒ ÁN TỐT NGHIỆP</h2><h3>{{tenDot}}</h3><p>{{bangQuyTrinh}}</p><p><strong>Lưu ý:</strong></p><ul><li>Sinh viên chủ động theo dõi các mốc thời gian và yêu cầu hồ sơ trong bảng kế hoạch.</li><li>Các mốc chưa thiết lập sẽ được cập nhật theo thông báo của đơn vị phụ trách.</li><li>Sinh viên chưa có đề tài hoặc chưa có giảng viên hướng dẫn cần chủ động liên hệ giảng viên hoặc Khoa quản lý đồ án.</li><li>Các trao đổi liên quan đến đồ án thực hiện qua kênh liên hệ do Khoa thông báo.</li></ul><p>Chúc các bạn hoàn thành tốt Đồ án tốt nghiệp.</p><p>Trân trọng./.<br><strong>Ban quản lý Đồ án tốt nghiệp</strong></p>' ELSE body END,
+ default_body='<p>Chào các bạn sinh viên,</p><p>Ban quản lý Đồ án tốt nghiệp chuyển đến các bạn kế hoạch thực hiện đồ án của đợt <strong>{{tenDot}}</strong> như sau:</p><h2>KẾ HOẠCH THỰC HIỆN ĐỒ ÁN TỐT NGHIỆP</h2><h3>{{tenDot}}</h3><p>{{bangQuyTrinh}}</p><p><strong>Lưu ý:</strong></p><ul><li>Sinh viên chủ động theo dõi các mốc thời gian và yêu cầu hồ sơ trong bảng kế hoạch.</li><li>Các mốc chưa thiết lập sẽ được cập nhật theo thông báo của đơn vị phụ trách.</li><li>Sinh viên chưa có đề tài hoặc chưa có giảng viên hướng dẫn cần chủ động liên hệ giảng viên hoặc Khoa quản lý đồ án.</li><li>Các trao đổi liên quan đến đồ án thực hiện qua kênh liên hệ do Khoa thông báo.</li></ul><p>Chúc các bạn hoàn thành tốt Đồ án tốt nghiệp.</p><p>Trân trọng./.<br><strong>Ban quản lý Đồ án tốt nghiệp</strong></p>' WHERE code='CAMPAIGN_OVERVIEW';
+ INSERT INTO app_seed_versions(version) VALUES('overview-dynamic-v2');
+END $overview_dynamic_v2$;

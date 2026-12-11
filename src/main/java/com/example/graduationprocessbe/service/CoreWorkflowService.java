@@ -111,7 +111,7 @@ public class CoreWorkflowService {
         }
     }
     public List<Map<String,Object>> rounds() {
-        return jdbc.queryForList("SELECT r.id,r.code,r.name,r.active,r.semester_id,r.registration_opens_at,r.registration_closes_at,r.workflow_definition_id,s.number AS semester_number,s.starts_on AS semester_starts_on,s.ends_on AS semester_ends_on,y.code AS academic_year_code FROM thesis_rounds r LEFT JOIN semesters s ON s.id=r.semester_id LEFT JOIN academic_years y ON y.id=s.academic_year_id ORDER BY y.start_year DESC,s.number,r.code");
+        return jdbc.queryForList("SELECT r.id,r.code,r.name,r.active,r.semester_id,r.registration_opens_at,r.registration_closes_at,r.workflow_definition_id,(SELECT wt.name FROM workflow_templates wt WHERE wt.process_definition_id=r.workflow_definition_id LIMIT 1) AS workflow_name,(SELECT wt.version FROM workflow_templates wt WHERE wt.process_definition_id=r.workflow_definition_id LIMIT 1) AS workflow_version,s.number AS semester_number,s.starts_on AS semester_starts_on,s.ends_on AS semester_ends_on,y.code AS academic_year_code FROM thesis_rounds r LEFT JOIN semesters s ON s.id=r.semester_id LEFT JOIN academic_years y ON y.id=s.academic_year_id ORDER BY y.start_year DESC,s.number,r.code");
     }
     public List<Map<String,Object>> overdueTasks() {
         var actor=currentUserService.getCurrentUser().orElseThrow();
