@@ -97,9 +97,9 @@ class NotificationCenterAndReminderTest {
         @Test
         @DisplayName("Given mẫu hợp lệ When lưu Then ghi với mức ưu tiên mặc định NORMAL")
         void saveTemplateOk() {
-            when(jdbc.update(contains("UPDATE notification_templates SET subject=?"), any(Object[].class))).thenReturn(1);
+            when(jdbc.update(contains("UPDATE notification_templates SET word_content=CASE"), any(Object[].class))).thenReturn(1);
             service.saveTemplate("c", new NotificationCenterService.TemplateInput(" Chào {{tenDot}} ", " nội dung ", " "), "u");
-            verify(jdbc).update(contains("SET subject=?"), eq("Chào {{tenDot}}"), eq("nội dung"), eq("NORMAL"), eq("u"), eq("c"));
+            verify(jdbc).update(contains("SET word_content=CASE"), eq("nội dung"), eq("nội dung"), eq("Chào {{tenDot}}"), eq("nội dung"), eq("NORMAL"), eq("u"), eq("c"));
         }
 
         @Test
