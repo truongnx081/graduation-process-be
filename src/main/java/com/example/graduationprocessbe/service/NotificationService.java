@@ -216,6 +216,7 @@ public class NotificationService {
                 Map.entry("batDau", "01/11/2026 08:00"), Map.entry("hanChot", "15/11/2026 17:00"),
                 Map.entry("link", "/tasks"), Map.entry("tenHoSo", "Hệ thống quản lý đồ án"),
                 Map.entry("ketQua", "đã được duyệt"), Map.entry("nhanXet", "Đề cương rõ ràng."),
-                Map.entry("phong", "A2-301"), Map.entry("hoiDong", "Hội đồng 1"));
+                Map.entry("phong", "A2-301"), Map.entry("hoiDong", "Hội đồng 1"),
+                Map.entry("bangQuyTrinh", "Quy trình xét duyệt đồ án"));
     }
 }
